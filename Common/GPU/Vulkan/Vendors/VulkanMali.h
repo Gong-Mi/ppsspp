@@ -6,6 +6,7 @@ namespace VulkanVendor::Mali {
 
 struct DeviceInputs {
 	uint32_t apiVersion = 0;
+	uint32_t driverVersion = 0;
 	VkDriverId driverID = (VkDriverId)0;
 	uint32_t deviceID = 0;
 	const char *deviceName = "";

@@ -21,6 +21,10 @@ struct Profile {
 	bool supportsPipelineVRS = false;
 	uint32_t vrsMaxRasterSamples = 0;
 	bool preferFP16Compute = false;
+	// Adreno kernel driver workaround: 0 disables forced mid-frame FlushSync splitting.
+	size_t maxStepsPerSubmit = 1000;
+	// Older Mali drivers required matching depth/stencil load actions.
+	bool needsDepthStencilLoadMatch = false;
 };
 
 }  // namespace VulkanVendor

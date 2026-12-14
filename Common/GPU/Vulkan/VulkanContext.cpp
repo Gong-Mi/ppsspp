@@ -1011,6 +1011,7 @@ VkResult VulkanContext::CreateDevice(int physical_device, const std::vector<cons
 	case VULKAN_VENDOR_ARM: {
 		VulkanVendor::Mali::DeviceInputs in{};
 		in.apiVersion = props.apiVersion;
+		in.driverVersion = props.driverVersion;
 		in.driverID = GetPhysicalDeviceProperties().driverID;
 		in.deviceID = props.deviceID;
 		in.deviceName = props.deviceName;

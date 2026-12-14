@@ -1364,7 +1364,7 @@ void VulkanRenderManager::BindFramebufferAsRenderTarget(VKRFramebuffer *fb, VKRR
 	// Older Mali drivers have issues with depth and stencil don't match load/clear/etc.
 	// TODO: Determine which versions and do this only where necessary.
 	u32 lateClearMask = 0;
-	if (depthLoad != stencilLoad && vulkan_->GetPhysicalDeviceProperties().properties.vendorID == VULKAN_VENDOR_ARM) {
+	if (depthLoad != stencilLoad && vulkan_->GetVendorProfile().needsDepthStencilLoadMatch) {
 		if (stencilLoad == VKRRenderPassLoadAction::DONT_CARE) {
 			stencilLoad = depthLoad;
 		} else if (depthLoad == VKRRenderPassLoadAction::DONT_CARE) {
@@ -1383,7 +1383,8 @@ void VulkanRenderManager::BindFramebufferAsRenderTarget(VKRFramebuffer *fb, VKRR
 
 	// Adreno's kernel driver allocates a physically contiguous block per submit, sized by the render passes in it.
 	// With thousands of passes (Brave Story) that fails with ENOMEM and the fence never signals, so split the frame.
-	if (steps_.size() >= MAX_STEPS_PER_SUBMIT) {
+	const size_t maxSteps = vulkan_->GetVendorProfile().maxStepsPerSubmit;
+	if (maxSteps > 0 && steps_.size() >= maxSteps) {
 		FlushSync();
 	}
 

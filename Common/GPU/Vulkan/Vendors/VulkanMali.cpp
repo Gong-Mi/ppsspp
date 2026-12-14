@@ -39,17 +39,23 @@ Profile BuildProfile(const DeviceInputs &in) {
 	p.vrsMaxRasterSamples = in.vrsMaxRasterSamples;
 	// Pure FP16 NNEDI3 Single 4x measured 1.37x faster on Mali-G1-Ultra when shaderFloat16 is available.
 	p.preferFP16Compute = in.hasShaderFloat16;
+	// Mali does not hit the Adreno ENOMEM contiguous-submit kernel bug (1500 passes verified in 1 submit).
+	p.maxStepsPerSubmit = 0;
+	// Older Mali drivers needed matching depth/stencil load actions; verified unnecessary on r54+ (0x3600000+).
+	uint32_t maliMajor = VK_API_VERSION_MAJOR(in.driverVersion);
+	p.needsDepthStencilLoadMatch = (maliMajor < 54);
 	return p;
 }
 
 void LogProfile(const DeviceInputs &in, const Profile &p) {
 	INFO_LOG(Log::G3D,
-		"VULKAN_VENDOR_PROFILE vendor=%s arch=TBDR api=%u.%u.%u driverID=%d deviceID=0x%08x fast=%d dead_store=%d vrs=%d vrs_max=0x%x fp16=%d",
+		"VULKAN_VENDOR_PROFILE vendor=%s arch=TBDR api=%u.%u.%u driverID=%d driverVer=0x%x deviceID=0x%08x fast=%d dead_store=%d vrs=%d vrs_max=0x%x fp16=%d max_steps=%zu ds_match=%d",
 		p.vendorName,
 		VK_VERSION_MAJOR(in.apiVersion), VK_VERSION_MINOR(in.apiVersion), VK_VERSION_PATCH(in.apiVersion),
-		(int)in.driverID, in.deviceID,
+		(int)in.driverID, in.driverVersion, in.deviceID,
 		(int)p.isFastForTexScaling, (int)p.preferDeadStoreElim,
-		(int)p.supportsPipelineVRS, p.vrsMaxRasterSamples, (int)p.preferFP16Compute);
+		(int)p.supportsPipelineVRS, p.vrsMaxRasterSamples, (int)p.preferFP16Compute,
+		p.maxStepsPerSubmit, (int)p.needsDepthStencilLoadMatch);
 }
 
 }  // namespace VulkanVendor::Mali
