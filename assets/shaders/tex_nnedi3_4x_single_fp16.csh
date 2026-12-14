@@ -2,8 +2,7 @@
 // Upstream repository is distributed under the LGPL-3.0 license.
 // Original NNEDI3 algorithm by tritical.
 // Adapted for PPSSPP single-pass texture scaling with shared memory (4x).
-// Experimental native FP16 variant: uses shared f16vec4 to avoid packHalf2x16/unpackHalf2x16 CVT overhead.
-// Requires GL_EXT_shader_explicit_arithmetic_types_float16 / VK_KHR_shader_float16_int8.
+// Uses flat shared memory with aliasing and half-float16_t packing (uvec2) for ~19KB peak.
 
 const int SCALE = 4;
 const int WG_W = 8;
@@ -70,12 +69,12 @@ const int SHARED_SIZE = S2_V_SIZE + S2_H_SIZE;        // 2434
 
 shared f16vec4 tile[SHARED_SIZE];
 
-f16vec4 packColor(vec4 c) {
-	return f16vec4(c);
+f16vec4 packColor(f16vec4 c) {
+	return c;
 }
 
-vec4 unpackColor(f16vec4 p) {
-	return vec4(p);
+f16vec4 unpackColor(f16vec4 p) {
+	return p;
 }
 
 ivec2 GroupSrcBase() {
@@ -110,69 +109,69 @@ ivec2 ClampFinalCoord(ivec2 p) {
 	return clamp(p, ivec2(0, 0), ivec2(params.width * 4 - 1, params.height * 4 - 1));
 }
 
-vec4 ReadBufferColor(ivec2 p) {
+f16vec4 ReadBufferColor(ivec2 p) {
 	p = ClampSourceCoord(p);
-	return readColorf(uvec2(p));
+	return f16vec4(readColorf(uvec2(p)));
 }
 
 // Tile accessors using flat array + offsets
-vec4 ReadS1Src(ivec2 p) {
+f16vec4 ReadS1Src(ivec2 p) {
 	ivec2 c = ClampSourceCoord(p);
 	ivec2 local = c - GroupSrcBase() - ivec2(S1_SRC_MIN_X, S1_SRC_MIN_Y);
 	local = clamp(local, ivec2(0), ivec2(S1_SRC_TILE_W - 1, S1_SRC_TILE_H - 1));
 	return unpackColor(tile[OFF_S1_SRC + local.y * S1_SRC_TILE_W + local.x]);
 }
 
-vec4 ReadS1V(ivec2 p) {
+f16vec4 ReadS1V(ivec2 p) {
 	ivec2 c = ClampStage1VerticalCoord(p);
 	ivec2 local = c - ivec2(GroupSrcBase().x, GroupSrcBase().y * 2) - ivec2(S1_V_MIN_X, S1_V_MIN_Y);
 	local = clamp(local, ivec2(0), ivec2(S1_V_TILE_W - 1, S1_V_TILE_H - 1));
 	return unpackColor(tile[OFF_S1_V + local.y * S1_V_TILE_W + local.x]);
 }
 
-vec4 ReadS1H(ivec2 p) {
+f16vec4 ReadS1H(ivec2 p) {
 	ivec2 c = ClampStage1RawCoord(p);
 	ivec2 local = c - GroupStage1RawBase() - ivec2(S1_H_MIN_X, S1_H_MIN_Y);
 	local = clamp(local, ivec2(0), ivec2(S1_H_TILE_W - 1, S1_H_TILE_H - 1));
 	return unpackColor(tile[OFF_S1_H + local.y * S1_H_TILE_W + local.x]);
 }
 
-vec4 ReadS2V(ivec2 p) {
+f16vec4 ReadS2V(ivec2 p) {
 	ivec2 c = ClampStage2VerticalCoord(p);
 	ivec2 local = c - ivec2(GroupStage1RawBase().x, GroupStage1RawBase().y * 2) - ivec2(S2_V_MIN_X, S2_V_MIN_Y);
 	local = clamp(local, ivec2(0), ivec2(S2_V_TILE_W - 1, S2_V_TILE_H - 1));
 	return unpackColor(tile[OFF_S2_V + local.y * S2_V_TILE_W + local.x]);
 }
 
-vec4 ReadS2H(ivec2 p) {
+f16vec4 ReadS2H(ivec2 p) {
 	ivec2 c = ClampFinalCoord(p);
 	ivec2 local = c - GroupFinalBase() - ivec2(S2_H_MIN_X, S2_H_MIN_Y);
 	local = clamp(local, ivec2(0), ivec2(S2_H_TILE_W - 1, S2_H_TILE_H - 1));
 	return unpackColor(tile[OFF_S2_H + local.y * S2_H_TILE_W + local.x]);
 }
 
-float ReadS1SrcComponent(ivec2 p, int channel) { return ReadS1Src(p)[channel]; }
-float ReadS1VComponent(ivec2 p, int channel) { return ReadS1V(p)[channel]; }
-float ReadS1HComponent(ivec2 p, int channel) { return ReadS1H(p)[channel]; }
-float ReadS2VComponent(ivec2 p, int channel) { return ReadS2V(p)[channel]; }
+float16_t ReadS1SrcComponent(ivec2 p, int channel) { return ReadS1Src(p)[channel]; }
+float16_t ReadS1VComponent(ivec2 p, int channel) { return ReadS1V(p)[channel]; }
+float16_t ReadS1HComponent(ivec2 p, int channel) { return ReadS1H(p)[channel]; }
+float16_t ReadS2VComponent(ivec2 p, int channel) { return ReadS2V(p)[channel]; }
 
-float nnedi3VerticalKernel(vec4 samples[8]) {
-float sum = 0.0, sumsq = 0.0;
+float16_t nnedi3VerticalKernel(f16vec4 samples[8]) {
+float16_t sum = 0.0hf, sumsq = 0.0hf;
 for (int i = 0; i < 8; i++) {
-	sum += dot(samples[i], vec4(1.0));
+	sum += dot(samples[i], f16vec4(1.0hf));
 	sumsq += dot(samples[i], samples[i]);
 }
-float mstd0 = sum / 32.0;
-float mstd1 = sumsq / 32.0 - mstd0 * mstd0;
-float mstd2 = mix(0.0, inversesqrt(mstd1), mstd1 >= 1.192092896e-7);
-if (mstd2 == 0.0) {
-	return clamp(mstd0, 0.0, 1.0);
+float16_t mstd0 = sum / 32.0hf;
+float16_t mstd1 = sumsq / 32.0hf - mstd0 * mstd0;
+float16_t mstd2 = mix(0.0hf, inversesqrt(mstd1), mstd1 >= 1.192092896e-7hf);
+if (mstd2 == 0.0hf) {
+	return clamp(mstd0, 0.0hf, 1.0hf);
 }
 mstd1 *= mstd2;
-float vsum = 0.0, wsum = 0.0, sum1, sum2;
-#define T(x) intBitsToFloat(x)
-#define W(i,w0,w1,w2,w3) dot(samples[i],vec4(T(w0),T(w1),T(w2),T(w3)))
-#define WS(w0,w1) sum1 = exp(sum1 * mstd2 + T(w0)); sum2 = sum2 * mstd2 + T(w1); wsum += sum1; vsum += sum1*(sum2/(1.0+abs(sum2)));
+float16_t vsum = 0.0hf, wsum = 0.0hf, sum1, sum2;
+#define T(x) float16_t(intBitsToFloat(x))
+#define W(i,w0,w1,w2,w3) dot(samples[i],f16vec4(T(w0),T(w1),T(w2),T(w3)))
+#define WS(w0,w1) sum1 = exp(sum1 * mstd2 + T(w0)); sum2 = sum2 * mstd2 + T(w1); wsum += sum1; vsum += sum1*(sum2/(1.0hf+abs(sum2)));
 sum1=W(0,-1123354974,-1112248839,1046299686,-1143613552)+W(1,-1118620174,1024662558,1028038478,-1129268360)+W(2,1016130204,-1087068557,1063313277,-1103342192)+W(3,-1103968288,1048182784,1047279381,-1115088511)+W(4,-1101453425,1059583965,-1088182320,1003350800)+W(5,-1117908518,-1119323982,1034186247,-1134684248)+W(6,-1122284590,1027638054,-1124394588,-1111377363)+W(7,-1122818124,-1137723992,978245507,1028117438);sum2=W(0,-1162931039,-1131063526,1029801649,-1117642655)+W(1,-1136248556,-1131086728,1031011705,-1128864654)+W(2,-1115594515,-1128443230,1042762789,-1107118398)+W(3,-1119907402,1044675527,1050674207,-1113986381)+W(4,1022791334,-1107588397,1009001220,-1186206458)+W(5,1017500018,-1111169922,-1112569685,1017255694)+W(6,-1156766128,-1125594766,-1148613464,993928432)+W(7,1014782692,-1135599628,-1114139175,1007622876);WS(1038828992,1041685264);
 sum1=W(0,-1114329248,1049950910,-1097681183,1028668144)+W(1,995958527,1027336960,-1107326552,1025858258)+W(2,-1117673776,1060640651,-1085831405,1033402064)+W(3,1034401008,1045782072,-1105157973,-1122828000)+W(4,1038612842,-1098159517,1053136924,-1110558370)+W(5,1035088196,-1106507532,1032016120,-1113173980)+W(6,1008781376,-1124000392,1023707152,1012109856)+W(7,1029875310,-1105439902,1034119968,-1114749520);sum2=W(0,1031315360,-1099468189,-1112139926,1036663822)+W(1,-1131767489,-1140834082,1024287080,-1122285462)+W(2,1023637252,-1100127579,-1117241706,1038018354)+W(3,-1107869385,1052854494,1052996200,-1112496415)+W(4,-1107666272,1034036134,1027811452,-1110479054)+W(5,-1117110288,1024451620,1027157968,-1112615559)+W(6,-1124350185,1003450083,-1131082337,998992195)+W(7,-1110538107,1041131277,1035032776,-1106762474);WS(-1086074680,1053637716);
 sum1=W(0,-1121345387,1042002951,-1113042450,-1121398619)+W(1,-1148805338,-1165378922,-1115297518,991217235)+W(2,-1136570733,1052460699,-1107443934,-1117268427)+W(3,1049266593,-1094571489,-1098765182,1036113926)+W(4,1027081787,-1124281856,1043313411,-1136658365)+W(5,-1133439181,1040734807,1006695533,-1112513138)+W(6,-1158465386,-1121708851,1016359031,1021173351)+W(7,-1120818857,1035650578,1027853163,-1106476275);sum2=W(0,1026517575,-1170492850,-1138816415,-1143472678)+W(1,1017334370,1003954710,-1132363566,998846550)+W(2,1051558711,-1096673587,-1136175651,-1124275402)+W(3,1071692777,-1077357700,-1098960792,1018703670)+W(4,1049822619,-1098179385,-1116986501,1007812651)+W(5,1020207734,996694924,1003290486,1007766851)+W(6,1022251878,-1122577241,-1141894102,1009415395)+W(7,1019995718,1015494226,-1126828734,-1163222937);WS(1051521136,1027207116);
@@ -189,11 +188,11 @@ sum1=W(0,-1128171420,1040261344,-1112013315,-1123695998)+W(1,-1141738481,-114010
 sum1=W(0,1032630360,-1112268976,1045186906,-1125010622)+W(1,1037657648,-1128752350,1032285712,1029508223)+W(2,1043836232,-1090205186,1053340438,-1108078856)+W(3,1037448680,1048595306,-1094666759,1041691860)+W(4,976149203,1057651571,-1082657749,1042698525)+W(5,1031833596,1035187792,-1092127852,1040118132)+W(6,1031675647,1034806588,-1104761760,1033087420)+W(7,1025282125,1043419290,-1096441814,1034587656);sum2=W(0,-1123698886,1034075649,998149095,-1113635181)+W(1,-1126365381,1026991402,-1118780236,-1168196508)+W(2,-1135914762,1019253181,1023543366,-1114469118)+W(3,-1121651762,1047572688,1038479879,-1145545780)+W(4,-1118625490,1035108181,-1114677625,992781287)+W(5,-1122087574,-1115886918,1011684618,-1139655050)+W(6,-1147908244,1016718341,-1132109957,-1142844852)+W(7,-1134045690,-1117034488,-1137057610,1007905050);WS(-1083899832,-1105526146);
 sum1=W(0,1026357515,-1119744955,-1117075907,-1111407198)+W(1,-1139718894,-1125720471,-1106102943,-1152407445)+W(2,1044187583,-1092285679,1048719011,-1107209883)+W(3,-1105573131,1062437883,1052836221,-1107292779)+W(4,-1104526300,1058460257,-1089717563,-1122559055)+W(5,-1119529939,1022150135,-1123085499,-1119739267)+W(6,-1125768375,1033366698,-1114009838,-1119196243)+W(7,-1132776678,1009731342,-1112611206,-1129505495);sum2=W(0,-1110807022,1025172792,1033543849,-1123816828)+W(1,-1129400032,-1117035240,999654946,-1144812946)+W(2,-1105612607,1035443403,1039345667,-1120747576)+W(3,-1123619892,-1135427545,1053020794,-1113498942)+W(4,-1131262448,-1111010692,1047843748,-1113301822)+W(5,1016529300,-1115955576,-1135856481,-1146605522)+W(6,-1129444600,-1117326476,1022819536,-1119691028)+W(7,-1136239801,-1121250556,998047364,-1135792457);WS(-1107513792,1064663354);
 sum1=W(0,1030862455,-1113532308,1032378968,-1123071015)+W(1,-1161118946,1021510766,-1127591630,1009770420)+W(2,1040244826,-1091621085,1051734861,-1107582956)+W(3,-1104300038,1046262406,1034822530,-1108820108)+W(4,-1102940181,1054782000,-1095483267,-1125175670)+W(5,-1135077628,1019068110,1031948820,1025488559)+W(6,-1135539484,1036941280,-1172984259,-1126076542)+W(7,1011863892,-1128724830,-1120336759,1036426604);sum2=W(0,-1135206239,-1140752647,1022777359,974924014)+W(1,-1139065871,-1123380440,1021581075,-1133276463)+W(2,1026230428,988696695,-1122295168,1029689087)+W(3,1025917606,-1092786651,-1085937537,-1140169471)+W(4,1027050280,1049996339,1032573953,-1135329695)+W(5,1013849783,1057784826,-1130048007,-1124883951)+W(6,1016077019,1033822297,1032545188,1011238415)+W(7,-1127829351,1034470972,-1137094527,1001568686);WS(1058918200,-1121082995);
-return clamp(mstd0 + 5.0 * vsum / wsum * mstd1, 0.0, 1.0);
+return clamp(mstd0 + 5.0hf * vsum / wsum * mstd1, 0.0hf, 1.0hf);
 }
 
-float PredictStage1VerticalComponent(ivec2 base, int channel) {
-	vec4 samples[8];
+float16_t PredictStage1VerticalComponent(ivec2 base, int channel) {
+	f16vec4 samples[8];
 #define R(dx, dy) ReadS1SrcComponent(base + ivec2(dx, dy), channel)
 	samples[0][0] = R(-3, -1);
 	samples[0][1] = R(-3, 0);
@@ -231,36 +230,36 @@ float PredictStage1VerticalComponent(ivec2 base, int channel) {
 	return nnedi3VerticalKernel(samples);
 }
 
-vec4 ComputeStage1VerticalPixel(ivec2 vCoord) {
+f16vec4 ComputeStage1VerticalPixel(ivec2 vCoord) {
 	ivec2 clamped = ClampStage1VerticalCoord(vCoord);
 	if ((clamped.y & 1) == 0) {
 		return ReadS1Src(ivec2(clamped.x, clamped.y >> 1));
 	}
 	ivec2 base = ivec2(clamped.x, clamped.y >> 1);
-	vec4 color = vec4(0.0);
+	f16vec4 color = f16vec4(0.0hf);
 	for (int channel = 0; channel < 4; ++channel) {
 		color[channel] = PredictStage1VerticalComponent(base, channel);
 	}
-	return clamp(color, 0.0, 1.0);
+	return clamp(color, 0.0hf, 1.0hf);
 }
 
-float nnedi3HorizontalKernel(vec4 samples[8]) {
-float sum = 0.0, sumsq = 0.0;
+float16_t nnedi3HorizontalKernel(f16vec4 samples[8]) {
+float16_t sum = 0.0hf, sumsq = 0.0hf;
 for (int i = 0; i < 8; i++) {
-	sum += dot(samples[i], vec4(1.0));
+	sum += dot(samples[i], f16vec4(1.0hf));
 	sumsq += dot(samples[i], samples[i]);
 }
-float mstd0 = sum / 32.0;
-float mstd1 = sumsq / 32.0 - mstd0 * mstd0;
-float mstd2 = mix(0.0, inversesqrt(mstd1), mstd1 >= 1.192092896e-7);
-if (mstd2 == 0.0) {
-	return clamp(mstd0, 0.0, 1.0);
+float16_t mstd0 = sum / 32.0hf;
+float16_t mstd1 = sumsq / 32.0hf - mstd0 * mstd0;
+float16_t mstd2 = mix(0.0hf, inversesqrt(mstd1), mstd1 >= 1.192092896e-7hf);
+if (mstd2 == 0.0hf) {
+	return clamp(mstd0, 0.0hf, 1.0hf);
 }
 mstd1 *= mstd2;
-float vsum = 0.0, wsum = 0.0, sum1, sum2;
-#define T(x) intBitsToFloat(x)
-#define W(i,w0,w1,w2,w3) dot(samples[i],vec4(T(w0),T(w1),T(w2),T(w3)))
-#define WS(w0,w1) sum1 = exp(sum1 * mstd2 + T(w0)); sum2 = sum2 * mstd2 + T(w1); wsum += sum1; vsum += sum1*(sum2/(1.0+abs(sum2)));
+float16_t vsum = 0.0hf, wsum = 0.0hf, sum1, sum2;
+#define T(x) float16_t(intBitsToFloat(x))
+#define W(i,w0,w1,w2,w3) dot(samples[i],f16vec4(T(w0),T(w1),T(w2),T(w3)))
+#define WS(w0,w1) sum1 = exp(sum1 * mstd2 + T(w0)); sum2 = sum2 * mstd2 + T(w1); wsum += sum1; vsum += sum1*(sum2/(1.0hf+abs(sum2)));
 sum1=W(0,-1123354974,-1118620174,1016130204,-1103968288)+W(1,-1101453425,-1117908518,-1122284590,-1122818124)+W(2,-1112248839,1024662558,-1087068557,1048182784)+W(3,1059583965,-1119323982,1027638054,-1137723992)+W(4,1046299686,1028038478,1063313277,1047279381)+W(5,-1088182320,1034186247,-1124394588,978245507)+W(6,-1143613552,-1129268360,-1103342192,-1115088511)+W(7,1003350800,-1134684248,-1111377363,1028117438);sum2=W(0,-1162931039,-1136248556,-1115594515,-1119907402)+W(1,1022791334,1017500018,-1156766128,1014782692)+W(2,-1131063526,-1131086728,-1128443230,1044675527)+W(3,-1107588397,-1111169922,-1125594766,-1135599628)+W(4,1029801649,1031011705,1042762789,1050674207)+W(5,1009001220,-1112569685,-1148613464,-1114139175)+W(6,-1117642655,-1128864654,-1107118398,-1113986381)+W(7,-1186206458,1017255694,993928432,1007622876);WS(1038828992,1041685264);
 sum1=W(0,-1114329248,995958527,-1117673776,1034401008)+W(1,1038612842,1035088196,1008781376,1029875310)+W(2,1049950910,1027336960,1060640651,1045782072)+W(3,-1098159517,-1106507532,-1124000392,-1105439902)+W(4,-1097681183,-1107326552,-1085831405,-1105157973)+W(5,1053136924,1032016120,1023707152,1034119968)+W(6,1028668144,1025858258,1033402064,-1122828000)+W(7,-1110558370,-1113173980,1012109856,-1114749520);sum2=W(0,1031315360,-1131767489,1023637252,-1107869385)+W(1,-1107666272,-1117110288,-1124350185,-1110538107)+W(2,-1099468189,-1140834082,-1100127579,1052854494)+W(3,1034036134,1024451620,1003450083,1041131277)+W(4,-1112139926,1024287080,-1117241706,1052996200)+W(5,1027811452,1027157968,-1131082337,1035032776)+W(6,1036663822,-1122285462,1038018354,-1112496415)+W(7,-1110479054,-1112615559,998992195,-1106762474);WS(-1086074680,1053637716);
 sum1=W(0,-1121345387,-1148805338,-1136570733,1049266593)+W(1,1027081787,-1133439181,-1158465386,-1120818857)+W(2,1042002951,-1165378922,1052460699,-1094571489)+W(3,-1124281856,1040734807,-1121708851,1035650578)+W(4,-1113042450,-1115297518,-1107443934,-1098765182)+W(5,1043313411,1006695533,1016359031,1027853163)+W(6,-1121398619,991217235,-1117268427,1036113926)+W(7,-1136658365,-1112513138,1021173351,-1106476275);sum2=W(0,1026517575,1017334370,1051558711,1071692777)+W(1,1049822619,1020207734,1022251878,1019995718)+W(2,-1170492850,1003954710,-1096673587,-1077357700)+W(3,-1098179385,996694924,-1122577241,1015494226)+W(4,-1138816415,-1132363566,-1136175651,-1098960792)+W(5,-1116986501,1003290486,-1141894102,-1126828734)+W(6,-1143472678,998846550,-1124275402,1018703670)+W(7,1007812651,1007766851,1009415395,-1163222937);WS(1051521136,1027207116);
@@ -277,11 +276,11 @@ sum1=W(0,-1128171420,-1141738481,-1138940153,1044160156)+W(1,1020686276,-1129655
 sum1=W(0,1032630360,1037657648,1043836232,1037448680)+W(1,976149203,1031833596,1031675647,1025282125)+W(2,-1112268976,-1128752350,-1090205186,1048595306)+W(3,1057651571,1035187792,1034806588,1043419290)+W(4,1045186906,1032285712,1053340438,-1094666759)+W(5,-1082657749,-1092127852,-1104761760,-1096441814)+W(6,-1125010622,1029508223,-1108078856,1041691860)+W(7,1042698525,1040118132,1033087420,1034587656);sum2=W(0,-1123698886,-1126365381,-1135914762,-1121651762)+W(1,-1118625490,-1122087574,-1147908244,-1134045690)+W(2,1034075649,1026991402,1019253181,1047572688)+W(3,1035108181,-1115886918,1016718341,-1117034488)+W(4,998149095,-1118780236,1023543366,1038479879)+W(5,-1114677625,1011684618,-1132109957,-1137057610)+W(6,-1113635181,-1168196508,-1114469118,-1145545780)+W(7,992781287,-1139655050,-1142844852,1007905050);WS(-1083899832,-1105526146);
 sum1=W(0,1026357515,-1139718894,1044187583,-1105573131)+W(1,-1104526300,-1119529939,-1125768375,-1132776678)+W(2,-1119744955,-1125720471,-1092285679,1062437883)+W(3,1058460257,1022150135,1033366698,1009731342)+W(4,-1117075907,-1106102943,1048719011,1052836221)+W(5,-1089717563,-1123085499,-1114009838,-1112611206)+W(6,-1111407198,-1152407445,-1107209883,-1107292779)+W(7,-1122559055,-1119739267,-1119196243,-1129505495);sum2=W(0,-1110807022,-1129400032,-1105612607,-1123619892)+W(1,-1131262448,1016529300,-1129444600,-1136239801)+W(2,1025172792,-1117035240,1035443403,-1135427545)+W(3,-1111010692,-1115955576,-1117326476,-1121250556)+W(4,1033543849,999654946,1039345667,1053020794)+W(5,1047843748,-1135856481,1022819536,998047364)+W(6,-1123816828,-1144812946,-1120747576,-1113498942)+W(7,-1113301822,-1146605522,-1119691028,-1135792457);WS(-1107513792,1064663354);
 sum1=W(0,1030862455,-1161118946,1040244826,-1104300038)+W(1,-1102940181,-1135077628,-1135539484,1011863892)+W(2,-1113532308,1021510766,-1091621085,1046262406)+W(3,1054782000,1019068110,1036941280,-1128724830)+W(4,1032378968,-1127591630,1051734861,1034822530)+W(5,-1095483267,1031948820,-1172984259,-1120336759)+W(6,-1123071015,1009770420,-1107582956,-1108820108)+W(7,-1125175670,1025488559,-1126076542,1036426604);sum2=W(0,-1135206239,-1139065871,1026230428,1025917606)+W(1,1027050280,1013849783,1016077019,-1127829351)+W(2,-1140752647,-1123380440,988696695,-1092786651)+W(3,1049996339,1057784826,1033822297,1034470972)+W(4,1022777359,1021581075,-1122295168,-1085937537)+W(5,1032573953,-1130048007,1032545188,-1137094527)+W(6,974924014,-1133276463,1029689087,-1140169471)+W(7,-1135329695,-1124883951,1011238415,1001568686);WS(1058918200,-1121082995);
-return clamp(mstd0 + 5.0 * vsum / wsum * mstd1, 0.0, 1.0);
+return clamp(mstd0 + 5.0hf * vsum / wsum * mstd1, 0.0hf, 1.0hf);
 }
 
-float PredictStage1HorizontalComponent(ivec2 base, int channel) {
-	vec4 samples[8];
+float16_t PredictStage1HorizontalComponent(ivec2 base, int channel) {
+	f16vec4 samples[8];
 #define R(dx, dy) ReadS1VComponent(base + ivec2(dx, dy), channel)
 	samples[0][0] = R(-1, -3);
 	samples[0][1] = R(-1, -2);
@@ -319,21 +318,21 @@ float PredictStage1HorizontalComponent(ivec2 base, int channel) {
 	return nnedi3HorizontalKernel(samples);
 }
 
-vec4 ComputeStage1HorizontalPixel(ivec2 hCoord) {
+f16vec4 ComputeStage1HorizontalPixel(ivec2 hCoord) {
 	ivec2 clamped = ClampStage1RawCoord(hCoord);
 	if ((clamped.x & 1) == 0) {
 		return ReadS1V(ivec2(clamped.x >> 1, clamped.y));
 	}
 	ivec2 base = ivec2(clamped.x >> 1, clamped.y);
-	vec4 color = vec4(0.0);
+	f16vec4 color = f16vec4(0.0hf);
 	for (int channel = 0; channel < 4; ++channel) {
 		color[channel] = PredictStage1HorizontalComponent(base, channel);
 	}
-	return clamp(color, 0.0, 1.0);
+	return clamp(color, 0.0hf, 1.0hf);
 }
 
-float PredictStage2VerticalComponent(ivec2 base, int channel) {
-	vec4 samples[8];
+float16_t PredictStage2VerticalComponent(ivec2 base, int channel) {
+	f16vec4 samples[8];
 #define R(dx, dy) ReadS1HComponent(base + ivec2(dx, dy), channel)
 	samples[0][0] = R(-3, -1);
 	samples[0][1] = R(-3, 0);
@@ -371,21 +370,21 @@ float PredictStage2VerticalComponent(ivec2 base, int channel) {
 	return nnedi3VerticalKernel(samples);
 }
 
-vec4 ComputeStage2VerticalPixel(ivec2 vCoord) {
+f16vec4 ComputeStage2VerticalPixel(ivec2 vCoord) {
 	ivec2 clamped = ClampStage2VerticalCoord(vCoord);
 	if ((clamped.y & 1) == 0) {
 		return ReadS1H(ivec2(clamped.x, clamped.y >> 1));
 	}
 	ivec2 base = ivec2(clamped.x, clamped.y >> 1);
-	vec4 color = vec4(0.0);
+	f16vec4 color = f16vec4(0.0hf);
 	for (int channel = 0; channel < 4; ++channel) {
 		color[channel] = PredictStage2VerticalComponent(base, channel);
 	}
-	return clamp(color, 0.0, 1.0);
+	return clamp(color, 0.0hf, 1.0hf);
 }
 
-float PredictStage2HorizontalComponent(ivec2 base, int channel) {
-	vec4 samples[8];
+float16_t PredictStage2HorizontalComponent(ivec2 base, int channel) {
+	f16vec4 samples[8];
 #define R(dx, dy) ReadS2VComponent(base + ivec2(dx, dy), channel)
 	samples[0][0] = R(-1, -3);
 	samples[0][1] = R(-1, -2);
@@ -411,62 +410,62 @@ float PredictStage2HorizontalComponent(ivec2 base, int channel) {
 	return nnedi3HorizontalKernel(samples);
 }
 
-vec4 ComputeStage2HorizontalPixel(ivec2 hCoord) {
+f16vec4 ComputeStage2HorizontalPixel(ivec2 hCoord) {
 	ivec2 clamped = ClampFinalCoord(hCoord);
 	if ((clamped.x & 1) == 0) {
 		return ReadS2V(ivec2(clamped.x >> 1, clamped.y));
 	}
 	ivec2 base = ivec2(clamped.x >> 1, clamped.y);
-	vec4 color = vec4(0.0);
+	f16vec4 color = f16vec4(0.0hf);
 	for (int channel = 0; channel < 4; ++channel) {
 		color[channel] = PredictStage2HorizontalComponent(base, channel);
 	}
-	return clamp(color, 0.0, 1.0);
+	return clamp(color, 0.0hf, 1.0hf);
 }
 
 
-float Spline36_0_1(float x) {
-	return ((13.0 / 11.0 * x - 453.0 / 209.0) * x - 3.0 / 209.0) * x + 1.0;
+float16_t Spline36_0_1(float16_t x) {
+	return ((13.0hf / 11.0hf * x - 453.0hf / 209.0hf) * x - 3.0hf / 209.0hf) * x + 1.0hf;
 }
 
-float Spline36_1_2(float x) {
-	return ((-6.0 / 11.0 * x + 612.0 / 209.0) * x - 1038.0 / 209.0) * x + 540.0 / 209.0;
+float16_t Spline36_1_2(float16_t x) {
+	return ((-6.0hf / 11.0hf * x + 612.0hf / 209.0hf) * x - 1038.0hf / 209.0hf) * x + 540.0hf / 209.0hf;
 }
 
-float Spline36_2_3(float x) {
-	return ((1.0 / 11.0 * x - 159.0 / 209.0) * x + 434.0 / 209.0) * x - 384.0 / 209.0;
+float16_t Spline36_2_3(float16_t x) {
+	return ((1.0hf / 11.0hf * x - 159.0hf / 209.0hf) * x + 434.0hf / 209.0hf) * x - 384.0hf / 209.0hf;
 }
 
-vec4 InterpolateFinalHorizontally(vec2 inputPos, ivec2 inputPosFloor, int dy) {
-	float sumOfWeights = 0.0;
-	vec4 sumOfWeightedPixel = vec4(0.0);
+f16vec4 InterpolateFinalHorizontally(f16vec2 inputPos, ivec2 inputPosFloor, int dy) {
+	float16_t sumOfWeights = 0.0hf;
+	f16vec4 sumOfWeightedPixel = f16vec4(0.0hf);
 
-	float x = inputPos.x - float(inputPosFloor.x - 2);
-	float weight = Spline36_2_3(x);
+	float16_t x = inputPos.x - float16_t(inputPosFloor.x - 2);
+	float16_t weight = Spline36_2_3(x);
 	sumOfWeights += weight;
 	sumOfWeightedPixel += weight * ReadS2H(ivec2(inputPosFloor.x - 2, inputPosFloor.y + dy));
 
-	x -= 1.0;
+	x -= 1.0hf;
 	weight = Spline36_1_2(x);
 	sumOfWeights += weight;
 	sumOfWeightedPixel += weight * ReadS2H(ivec2(inputPosFloor.x - 1, inputPosFloor.y + dy));
 
-	x -= 1.0;
+	x -= 1.0hf;
 	weight = Spline36_0_1(x);
 	sumOfWeights += weight;
 	sumOfWeightedPixel += weight * ReadS2H(ivec2(inputPosFloor.x + 0, inputPosFloor.y + dy));
 
-	x = 1.0 - x;
+	x = 1.0hf - x;
 	weight = Spline36_0_1(x);
 	sumOfWeights += weight;
 	sumOfWeightedPixel += weight * ReadS2H(ivec2(inputPosFloor.x + 1, inputPosFloor.y + dy));
 
-	x += 1.0;
+	x += 1.0hf;
 	weight = Spline36_1_2(x);
 	sumOfWeights += weight;
 	sumOfWeightedPixel += weight * ReadS2H(ivec2(inputPosFloor.x + 2, inputPosFloor.y + dy));
 
-	x += 1.0;
+	x += 1.0hf;
 	weight = Spline36_2_3(x);
 	sumOfWeights += weight;
 	sumOfWeightedPixel += weight * ReadS2H(ivec2(inputPosFloor.x + 3, inputPosFloor.y + dy));
@@ -474,45 +473,45 @@ vec4 InterpolateFinalHorizontally(vec2 inputPos, ivec2 inputPosFloor, int dy) {
 	return sumOfWeightedPixel / sumOfWeights;
 }
 
-vec4 ProcessFinal(ivec2 outputPos) {
-	const vec2 shift = vec2(-1.5, -1.5);
-	vec2 inputPos = vec2(outputPos) + shift;
+f16vec4 ProcessFinal(ivec2 outputPos) {
+	const f16vec2 shift = f16vec2(-1.5hf, -1.5hf);
+	f16vec2 inputPos = f16vec2(outputPos) + shift;
 	ivec2 inputPosFloor = ivec2(floor(inputPos));
 
-	float sumOfWeights = 0.0;
-	vec4 sumOfWeightedPixel = vec4(0.0);
+	float16_t sumOfWeights = 0.0hf;
+	f16vec4 sumOfWeightedPixel = f16vec4(0.0hf);
 
-	float y = inputPos.y - float(inputPosFloor.y - 2);
-	float weight = Spline36_2_3(y);
+	float16_t y = inputPos.y - float16_t(inputPosFloor.y - 2);
+	float16_t weight = Spline36_2_3(y);
 	sumOfWeights += weight;
 	sumOfWeightedPixel += weight * InterpolateFinalHorizontally(inputPos, inputPosFloor, -2);
 
-	y -= 1.0;
+	y -= 1.0hf;
 	weight = Spline36_1_2(y);
 	sumOfWeights += weight;
 	sumOfWeightedPixel += weight * InterpolateFinalHorizontally(inputPos, inputPosFloor, -1);
 
-	y -= 1.0;
+	y -= 1.0hf;
 	weight = Spline36_0_1(y);
 	sumOfWeights += weight;
 	sumOfWeightedPixel += weight * InterpolateFinalHorizontally(inputPos, inputPosFloor, 0);
 
-	y = 1.0 - y;
+	y = 1.0hf - y;
 	weight = Spline36_0_1(y);
 	sumOfWeights += weight;
 	sumOfWeightedPixel += weight * InterpolateFinalHorizontally(inputPos, inputPosFloor, 1);
 
-	y += 1.0;
+	y += 1.0hf;
 	weight = Spline36_1_2(y);
 	sumOfWeights += weight;
 	sumOfWeightedPixel += weight * InterpolateFinalHorizontally(inputPos, inputPosFloor, 2);
 
-	y += 1.0;
+	y += 1.0hf;
 	weight = Spline36_2_3(y);
 	sumOfWeights += weight;
 	sumOfWeightedPixel += weight * InterpolateFinalHorizontally(inputPos, inputPosFloor, 3);
 
-	return clamp(sumOfWeightedPixel / sumOfWeights, 0.0, 1.0);
+	return clamp(sumOfWeightedPixel / sumOfWeights, 0.0hf, 1.0hf);
 }
 
 void LoadStage1SourceTile() {
@@ -520,7 +519,7 @@ void LoadStage1SourceTile() {
 		int x = int(i) % S1_SRC_TILE_W;
 		int y = int(i) / S1_SRC_TILE_W;
 		ivec2 globalPos = GroupSrcBase() + ivec2(S1_SRC_MIN_X, S1_SRC_MIN_Y) + ivec2(x, y);
-		tile[OFF_S1_SRC + int(i)] = packColor(ReadBufferColor(globalPos));
+		tile[OFF_S1_SRC + int(i)] = packColor(f16vec4(ReadBufferColor(globalPos)));
 	}
 }
 
