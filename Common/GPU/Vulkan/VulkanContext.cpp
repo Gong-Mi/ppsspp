@@ -1046,6 +1046,14 @@ VkResult VulkanContext::CreateDevice(int physical_device, const std::vector<cons
 		break;
 	}
 
+	if (props.vendorID == VULKAN_VENDOR_ARM || props.vendorID == VULKAN_VENDOR_QUALCOMM) {
+		INFO_LOG(Log::G3D, "GPU_OPT_PROFILE: vendor=0x%04x api=%u.%u.%u driverID=%d deviceID=0x%08x perfClass=%d vrs_pipeline=%d vrs_max_samples=0x%x",
+			props.vendorID, VK_VERSION_MAJOR(props.apiVersion), VK_VERSION_MINOR(props.apiVersion), VK_VERSION_PATCH(props.apiVersion),
+			(int)GetPhysicalDeviceProperties().driverID, props.deviceID, (int)devicePerfClass_,
+			(int)deviceFeatures_.enabled.fragmentShadingRate.pipelineFragmentShadingRate,
+			(unsigned)fragmentShadingRateProps_.maxFragmentShadingRateRasterizationSamples);
+	}
+
 	return res;
 }
 
