@@ -204,6 +204,9 @@ add_library(Common STATIC
 	GPU/Vulkan/VulkanDebug.h
 	GPU/Vulkan/VulkanDriverVars.h
 	GPU/Vulkan/VulkanContext.cpp
+	GPU/Vulkan/VulkanVendorProfile.h
+	GPU/Vulkan/Vendors/VulkanMali.h
+	GPU/Vulkan/Vendors/VulkanMali.cpp
 	GPU/Vulkan/VulkanContext.h
 	GPU/Vulkan/FixedSPIRVCache.h
 	GPU/Vulkan/VulkanDescSet.cpp

@@ -11,6 +11,7 @@
 #include "Common/GPU/Shader.h"
 #include "Common/GPU/MiscTypes.h"
 #include "Common/GPU/Vulkan/VulkanContext.h"
+#include "Common/GPU/Vulkan/Vendors/VulkanMali.h"
 #include "Common/GPU/Vulkan/VulkanDebug.h"
 #include "Common/GPU/Vulkan/FixedSPIRVCache.h"
 #include "Common/StringUtils.h"
@@ -1007,25 +1008,19 @@ VkResult VulkanContext::CreateDevice(int physical_device, const std::vector<cons
 		devicePerfClass_ = PerfClass::FAST;
 		break;
 
-	case VULKAN_VENDOR_ARM:
-		// The name heuristic below reads Mali-G1-Ultra as G1. On Arm's driver,
-		// match the architecture and product major fields of the GPU ID instead.
-		if (props.apiVersion >= VK_API_VERSION_1_2 && GetPhysicalDeviceProperties().driverID == VK_DRIVER_ID_ARM_PROPRIETARY &&
-			((props.deviceID >> 16) & 0xF00F) == 0xE000) {
-			devicePerfClass_ = PerfClass::FAST;
-			break;
-		}
-		devicePerfClass_ = PerfClass::SLOW;
-		{
-			// Parse the device name as an ultra rough heuristic.
-			int maliG = 0;
-			if (sscanf(props.deviceName, "Mali-G%d", &maliG) == 1) {
-				if (maliG >= 72) {
-					devicePerfClass_ = PerfClass::FAST;
-				}
-			}
-		}
+	case VULKAN_VENDOR_ARM: {
+		VulkanVendor::Mali::DeviceInputs in{};
+		in.apiVersion = props.apiVersion;
+		in.driverID = GetPhysicalDeviceProperties().driverID;
+		in.deviceID = props.deviceID;
+		in.deviceName = props.deviceName;
+		in.hasPipelineVRS = deviceFeatures_.enabled.fragmentShadingRate.pipelineFragmentShadingRate != VK_FALSE;
+		in.vrsMaxRasterSamples = fragmentShadingRateProps_.maxFragmentShadingRateRasterizationSamples;
+		vendorProfile_ = VulkanVendor::Mali::BuildProfile(in);
+		devicePerfClass_ = vendorProfile_.isFastForTexScaling ? PerfClass::FAST : PerfClass::SLOW;
+		VulkanVendor::Mali::LogProfile(in, vendorProfile_);
 		break;
+	}
 
 	case VULKAN_VENDOR_QUALCOMM:
 		devicePerfClass_ = PerfClass::SLOW;
@@ -1046,7 +1041,7 @@ VkResult VulkanContext::CreateDevice(int physical_device, const std::vector<cons
 		break;
 	}
 
-	if (props.vendorID == VULKAN_VENDOR_ARM || props.vendorID == VULKAN_VENDOR_QUALCOMM) {
+	if (props.vendorID == VULKAN_VENDOR_QUALCOMM) {
 		INFO_LOG(Log::G3D, "GPU_OPT_PROFILE: vendor=0x%04x api=%u.%u.%u driverID=%d deviceID=0x%08x perfClass=%d vrs_pipeline=%d vrs_max_samples=0x%x",
 			props.vendorID, VK_VERSION_MAJOR(props.apiVersion), VK_VERSION_MINOR(props.apiVersion), VK_VERSION_PATCH(props.apiVersion),
 			(int)GetPhysicalDeviceProperties().driverID, props.deviceID, (int)devicePerfClass_,

@@ -16,6 +16,7 @@
 #include "Common/File/Path.h"
 #include "Common/GPU/MiscTypes.h"
 #include "Common/GPU/Vulkan/VulkanLoader.h"
+#include "Common/GPU/Vulkan/VulkanVendorProfile.h"
 #include "Common/GPU/Vulkan/VulkanDebug.h"
 #include "Common/GPU/Vulkan/VulkanAlloc.h"
 #include "Common/GPU/Vulkan/VulkanProfiler.h"
@@ -372,6 +373,7 @@ public:
 	};
 
 	const PhysicalDeviceFeatures &GetDeviceFeatures() const { return deviceFeatures_; }
+	const VulkanVendor::Profile &GetVendorProfile() const { return vendorProfile_; }
 	const VulkanPhysicalDeviceInfo &GetDeviceInfo() const { return deviceInfo_; }
 	const VkSurfaceCapabilitiesKHR &GetSurfaceCapabilities() const { return surfCapabilities_; }
 
@@ -611,6 +613,7 @@ private:
 
 	PhysicalDeviceFeatures deviceFeatures_;
 	VkPhysicalDeviceFragmentShadingRatePropertiesKHR fragmentShadingRateProps_{};
+	VulkanVendor::Profile vendorProfile_{};
 
 #ifdef VK_EXT_full_screen_exclusive
 	VkFullScreenExclusiveEXT fullScreenExclusiveMode_ = VK_FULL_SCREEN_EXCLUSIVE_DEFAULT_EXT;
