@@ -1181,19 +1181,14 @@ VKContext::VKContext(VulkanContext *vulkan, bool useRenderThread)
 
 		int majorVersion = VK_API_VERSION_MAJOR(deviceProps.driverVersion);
 
-		// These GPUs (up to some certain hardware version?) have a bug where draws where gl_Position.w == .z
-		// corrupt the depth buffer. This is easily worked around by simply scaling Z down a tiny bit when this case
-		// is detected. See: https://github.com/hrydgard/ppsspp/issues/11937
-		bugs_.Infest(Bugs::EQUAL_WZ_CORRUPTS_DEPTH);
-
 		// Nearly identical to the the Adreno bug, see #13833 (Midnight Club map broken) and other issues.
 		// It has the additional caveat that combining depth writes with NEVER depth tests crashes the driver.
 		// Reported fixed in major version 40, but a Mali-G57 with driver r54 still has it (The Simpsons Game,
 		// OutRun 2006's water, Syphon Filter: Logan's Shadow), as does a G78 with r38.
 		bugs_.Infest(Bugs::NO_DEPTH_CANNOT_DISCARD_STENCIL_MALI);
 
-		// This started in driver 31 or 32, fixed in 40 - let's add a check once confirmed.
-		if (majorVersion >= 32) {
+		// Started in driver 31/32 and fixed in 40 (issue #15661).
+		if (majorVersion >= 32 && majorVersion < 40) {
 			bugs_.Infest(Bugs::MALI_CONSTANT_LOAD_BUG);  // See issue #15661
 		}
 

@@ -59,11 +59,11 @@ Standalone ART Vulkan microbenchmark at **2880×1632 (6x)**, `RGBA8 + D24S8`:
 3. `VulkanRenderManager.cpp:1386` Adreno `MAX_STEPS_PER_SUBMIT=1000` forced on Mali → **Gated** (`maxStepsPerSubmit = 0` on Mali)
 4. `VulkanContext.cpp:990` `sscanf("Mali-G%d")` misclassified G1-Ultra as `SLOW` → **Fixed** (`Vendors/VulkanMali.cpp`)
 5. `VulkanFramebuffer.cpp:73-75` MSAA lacks `TRANSIENT_ATTACHMENT` / `LAZILY_ALLOCATED` → Verified supported; deferred to memory-pressure test
-6. `thin3d_vulkan.cpp:1196` `MALI_CONSTANT_LOAD_BUG` (`majorVersion >= 32`, no upper bound despite comment `fixed in 40`) → Candidate for driver version cap
-7. `thin3d_vulkan.cpp:1193` `NO_DEPTH_CANNOT_DISCARD_STENCIL_MALI` unconditional on all Mali → Candidate for targeted retest
+6. `thin3d_vulkan.cpp:1196` `MALI_CONSTANT_LOAD_BUG` (`majorVersion >= 32`, no upper bound despite comment `fixed in 40`) → **Fixed** (capped to `32 <= majorVersion < 40`)
+7. `thin3d_vulkan.cpp:1193` `NO_DEPTH_CANNOT_DISCARD_STENCIL_MALI` unconditional on all Mali → **Kept** (comment confirms Mali-G57 r54 still exhibits it; forces late-Z only on stencil-without-depth draws)
 8. `thin3d_vulkan.cpp:1276` `framebufferFetchSupported = false` hardcoded → Revisit only when games hit mask-copy bottlenecks (SAO had 0 mask copies)
 9. `VulkanContext.cpp:877` `sampleRateShading` enabled globally → Evaluate alongside upstream Adreno #23280/#23373
-10. `thin3d_vulkan.cpp:1187` `EQUAL_WZ_CORRUPTS_DEPTH` → Dead flag (commented dead in `thin3d.h:345`)
+10. `thin3d_vulkan.cpp:1187` `EQUAL_WZ_CORRUPTS_DEPTH` → **Removed dead flag** (unused per `thin3d.h:345`)
 
 ## Comparison Template for Qualcomm Adreno
 
