@@ -51,6 +51,7 @@ Standalone ART Vulkan microbenchmark at **2880×1632 (6x)**, `RGBA8 + D24S8`:
 | **Submit Splitting (`MAX_STEPS_PER_SUBMIT`)** | Adreno ENOMEM workaround (`1000` + `FlushSync`) slows 1500 tiny passes by **+13.6%** (`11.355 → 12.894 ms`) on Mali. | `maxStepsPerSubmit = 0` on Mali (`1000` on Adreno) |
 | **Depth/Stencil Load Mismatch** | r54p1 natively handles `D=CLEAR, S=DONT_CARE` without forcing `KEEP`. | `needsDepthStencilLoadMatch = (maliMajor < 54)` |
 | **Transient / Lazily Allocated MSAA** | `MEM_HAS_LAZILY_ALLOCATED=1`, allocates fine (`lazy=1/1`), saves virtual→physical backing (161 MB @ 6× 4×MSAA); empty pass delta negligible (`0.121 vs 0.154 ms`). | Memory-pressure optimization only |
+| **Per-Sample Shading (`sampleRateShading`)** | Heavy FS @ 2880×1632: 4× MSAA `4.738 → 10.120 ms` (**2.14× slower**); 8× MSAA `5.271 → 15.435 ms` (**2.93× slower**). | Candidate to disable like Adreno `#23280/#23373` |
 
 ## Audited Mali Assumptions Checklist
 

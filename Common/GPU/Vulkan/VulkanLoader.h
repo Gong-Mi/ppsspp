@@ -278,6 +278,7 @@ struct VulkanExtensions {
 	bool EXT_scalar_block_layout;
 	bool EXT_full_screen_exclusive;
 	bool KHR_fragment_shading_rate;
+	bool KHR_shader_float16_int8;
 	// bool EXT_depth_range_unrestricted;  // Allows depth outside [0.0, 1.0] in 32-bit float depth buffers.
 };
 

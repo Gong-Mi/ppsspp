@@ -784,6 +784,7 @@ VkResult VulkanContext::CreateDevice(int physical_device, const std::vector<cons
 
 	extensionsLookup_.EXT_provoking_vertex = EnableDeviceExtension(VK_EXT_PROVOKING_VERTEX_EXTENSION_NAME, 0);
 	extensionsLookup_.KHR_fragment_shading_rate = EnableDeviceExtension(VK_KHR_FRAGMENT_SHADING_RATE_EXTENSION_NAME, 0);
+	extensionsLookup_.KHR_shader_float16_int8 = EnableDeviceExtension(VK_KHR_SHADER_FLOAT16_INT8_EXTENSION_NAME, 0);
 	// Required to be enabled where it exists (MoltenVK). Tells what Metal can't do.
 	extensionsLookup_.KHR_portability_subset = EnableDeviceExtension(VK_KHR_PORTABILITY_SUBSET_EXTENSION_NAME, 0);
 	if (extensionsLookup_.KHR_get_surface_capabilities2) {
@@ -809,6 +810,7 @@ VkResult VulkanContext::CreateDevice(int physical_device, const std::vector<cons
 		VkPhysicalDeviceScalarBlockLayoutFeatures scalarBlockLayoutFeatures = {VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_SCALAR_BLOCK_LAYOUT_FEATURES};
 		VkPhysicalDevicePortabilitySubsetFeaturesKHR portabilitySubsetFeatures{ VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_PORTABILITY_SUBSET_FEATURES_KHR };
 		VkPhysicalDeviceFragmentShadingRateFeaturesKHR fragmentShadingRateFeatures{ VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_FRAGMENT_SHADING_RATE_FEATURES_KHR };
+		VkPhysicalDeviceShaderFloat16Int8FeaturesKHR shaderFloat16Int8Features{ VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_SHADER_FLOAT16_INT8_FEATURES_KHR };
 
 		ChainStruct(features2, &multiViewFeatures);
 		if (extensionsLookup_.KHR_present_wait) {
@@ -831,6 +833,9 @@ VkResult VulkanContext::CreateDevice(int physical_device, const std::vector<cons
 		}
 		if (extensionsLookup_.KHR_fragment_shading_rate) {
 			ChainStruct(features2, &fragmentShadingRateFeatures);
+		}
+		if (extensionsLookup_.KHR_shader_float16_int8) {
+			ChainStruct(features2, &shaderFloat16Int8Features);
 		}
 		vkGetPhysicalDeviceFeatures2(physical_devices_[physical_device_], &features2);
 		deviceFeatures_.available.standard = features2.features;
@@ -859,6 +864,9 @@ VkResult VulkanContext::CreateDevice(int physical_device, const std::vector<cons
 			fragmentShadingRateProps_ = { VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_FRAGMENT_SHADING_RATE_PROPERTIES_KHR };
 			ChainStruct(props2, &fragmentShadingRateProps_);
 			vkGetPhysicalDeviceProperties2(physical_devices_[physical_device_], &props2);
+		}
+		if (extensionsLookup_.KHR_shader_float16_int8) {
+			deviceFeatures_.available.shaderFloat16Int8 = shaderFloat16Int8Features;
 		}
 	} else {
 		vkGetPhysicalDeviceFeatures(physical_devices_[physical_device_], &deviceFeatures_.available.standard);
@@ -930,6 +938,10 @@ VkResult VulkanContext::CreateDevice(int physical_device, const std::vector<cons
 	if (extensionsLookup_.KHR_fragment_shading_rate && deviceFeatures_.available.fragmentShadingRate.pipelineFragmentShadingRate) {
 		deviceFeatures_.enabled.fragmentShadingRate.pipelineFragmentShadingRate = VK_TRUE;
 	}
+	deviceFeatures_.enabled.shaderFloat16Int8 = { VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_SHADER_FLOAT16_INT8_FEATURES_KHR };
+	if (extensionsLookup_.KHR_shader_float16_int8 && deviceFeatures_.available.shaderFloat16Int8.shaderFloat16) {
+		deviceFeatures_.enabled.shaderFloat16Int8.shaderFloat16 = VK_TRUE;
+	}
 
 	// deviceFeatures_.enabled.multiview.multiviewGeometryShader = deviceFeatures_.available.multiview.multiviewGeometryShader;
 
@@ -964,6 +976,9 @@ VkResult VulkanContext::CreateDevice(int physical_device, const std::vector<cons
 		}
 		if (extensionsLookup_.KHR_fragment_shading_rate && deviceFeatures_.enabled.fragmentShadingRate.pipelineFragmentShadingRate) {
 			ChainStruct(features2, &deviceFeatures_.enabled.fragmentShadingRate);
+		}
+		if (extensionsLookup_.KHR_shader_float16_int8 && deviceFeatures_.enabled.shaderFloat16Int8.shaderFloat16) {
+			ChainStruct(features2, &deviceFeatures_.enabled.shaderFloat16Int8);
 		}
 		if (extensionsLookup_.KHR_portability_subset) {
 			ChainStruct(features2, &deviceFeatures_.enabled.portabilitySubset);
@@ -1017,6 +1032,7 @@ VkResult VulkanContext::CreateDevice(int physical_device, const std::vector<cons
 		in.deviceName = props.deviceName;
 		in.hasPipelineVRS = deviceFeatures_.enabled.fragmentShadingRate.pipelineFragmentShadingRate != VK_FALSE;
 		in.vrsMaxRasterSamples = fragmentShadingRateProps_.maxFragmentShadingRateRasterizationSamples;
+		in.hasShaderFloat16 = deviceFeatures_.enabled.shaderFloat16Int8.shaderFloat16 != VK_FALSE;
 		vendorProfile_ = VulkanVendor::Mali::BuildProfile(in);
 		devicePerfClass_ = vendorProfile_.isFastForTexScaling ? PerfClass::FAST : PerfClass::SLOW;
 		VulkanVendor::Mali::LogProfile(in, vendorProfile_);

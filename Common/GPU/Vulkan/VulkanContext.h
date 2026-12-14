@@ -325,6 +325,7 @@ public:
 		VkPhysicalDeviceScalarBlockLayoutFeatures scalarBlockLayout;
 		VkPhysicalDevicePortabilitySubsetFeaturesKHR portabilitySubset;
 		VkPhysicalDeviceFragmentShadingRateFeaturesKHR fragmentShadingRate;
+		VkPhysicalDeviceShaderFloat16Int8FeaturesKHR shaderFloat16Int8;
 	};
 
 	bool SupportsPipelineVRS(VkSampleCountFlagBits samples) const {
