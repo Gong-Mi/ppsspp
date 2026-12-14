@@ -25,6 +25,8 @@ struct Profile {
 	size_t maxStepsPerSubmit = 1000;
 	// Older Mali drivers required matching depth/stencil load actions.
 	bool needsDepthStencilLoadMatch = false;
+	// Disable per-sample shading with MSAA when proven prohibitively costly or broken.
+	bool disableSampleRateShading = false;
 };
 
 }  // namespace VulkanVendor

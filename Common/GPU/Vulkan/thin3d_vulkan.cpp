@@ -395,7 +395,7 @@ public:
 	void CureBug(uint32_t bug) override {
 		DrawContext::CureBug(bug);
 		// The render manager keeps its own copy of this one.
-		renderManager_.SetSampleShadingBroken(bugs_.Has(Bugs::ADRENO_SAMPLE_SHADING_BROKEN));
+		renderManager_.SetSampleShadingBroken(bugs_.Has(Bugs::ADRENO_SAMPLE_SHADING_BROKEN) || vulkan_->GetVendorProfile().disableSampleRateShading);
 	}
 	void Wait() override {
 		vkDeviceWaitIdle(vulkan_->GetDevice());
@@ -1264,7 +1264,7 @@ VKContext::VKContext(VulkanContext *vulkan, bool useRenderThread)
 		caps_.multiSampleLevelsMask = 1;
 	}
 
-	renderManager_.SetSampleShadingBroken(bugs_.Has(Bugs::ADRENO_SAMPLE_SHADING_BROKEN));
+	renderManager_.SetSampleShadingBroken(bugs_.Has(Bugs::ADRENO_SAMPLE_SHADING_BROKEN) || vulkan_->GetVendorProfile().disableSampleRateShading);
 
 	// Vulkan can support this through input attachments and various extensions, but not worth
 	// the trouble.
