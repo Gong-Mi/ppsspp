@@ -323,7 +323,15 @@ public:
 		VkPhysicalDevicePresentModeFifoLatestReadyFeaturesKHR presentModeFifoProps;
 		VkPhysicalDeviceScalarBlockLayoutFeatures scalarBlockLayout;
 		VkPhysicalDevicePortabilitySubsetFeaturesKHR portabilitySubset;
+		VkPhysicalDeviceFragmentShadingRateFeaturesKHR fragmentShadingRate;
 	};
+
+	bool SupportsPipelineVRS(VkSampleCountFlagBits samples) const {
+		return extensionsLookup_.KHR_fragment_shading_rate &&
+			deviceFeatures_.enabled.fragmentShadingRate.pipelineFragmentShadingRate &&
+			(fragmentShadingRateProps_.maxFragmentShadingRateRasterizationSamples == 0 ||
+				(uint32_t)samples <= (uint32_t)fragmentShadingRateProps_.maxFragmentShadingRateRasterizationSamples);
+	}
 
 	const PhysicalDeviceProps &GetPhysicalDeviceProperties(int i = -1) const {
 		if (i < 0)
@@ -602,6 +610,7 @@ private:
 	bool swapchainTransformMismatch_ = false;
 
 	PhysicalDeviceFeatures deviceFeatures_;
+	VkPhysicalDeviceFragmentShadingRatePropertiesKHR fragmentShadingRateProps_{};
 
 #ifdef VK_EXT_full_screen_exclusive
 	VkFullScreenExclusiveEXT fullScreenExclusiveMode_ = VK_FULL_SCREEN_EXCLUSIVE_DEFAULT_EXT;
