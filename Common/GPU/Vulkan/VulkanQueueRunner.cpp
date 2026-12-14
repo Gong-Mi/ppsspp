@@ -315,6 +315,73 @@ void VulkanQueueRunner::PreprocessSteps(std::vector<VKRStep *> &steps) {
 			ApplyRenderPassMerge(steps);
 		}
 	}
+
+	// Backward dead-store elimination for render-pass attachments.
+	// Anything not listed in `needed` is conservatively assumed needed after this batch.
+	constexpr uint8_t NEED_COLOR = 1 << 0;
+	constexpr uint8_t NEED_DEPTH = 1 << 1;
+	constexpr uint8_t NEED_STENCIL = 1 << 2;
+	constexpr uint8_t NEED_ALL = NEED_COLOR | NEED_DEPTH | NEED_STENCIL;
+	std::unordered_map<VKRFramebuffer *, uint8_t> needed;
+	auto getNeed = [&](VKRFramebuffer *fb) -> uint8_t {
+		auto it = needed.find(fb);
+		return it == needed.end() ? NEED_ALL : it->second;
+	};
+	auto markAspect = [&](VKRFramebuffer *fb, VkImageAspectFlags mask) {
+		if (!fb) return;
+		auto it = needed.find(fb);
+		uint8_t n = it == needed.end() ? NEED_ALL : it->second;
+		if (mask & VK_IMAGE_ASPECT_COLOR_BIT) n |= NEED_COLOR;
+		if (mask & VK_IMAGE_ASPECT_DEPTH_BIT) n |= NEED_DEPTH;
+		if (mask & VK_IMAGE_ASPECT_STENCIL_BIT) n |= NEED_STENCIL;
+		needed[fb] = n;
+	};
+	for (int i = (int)steps.size() - 1; i >= 0; --i) {
+		VKRStep *step = steps[i];
+		switch (step->stepType) {
+		case VKRStepType::RENDER_SKIP:
+			break;
+		case VKRStepType::RENDER: {
+			VKRFramebuffer *fb = step->render.framebuffer;
+			if (fb) {
+				const uint8_t n = getNeed(fb);
+				if (!(n & NEED_COLOR)) step->render.colorStore = VKRRenderPassStoreAction::DONT_CARE;
+				if (!(n & NEED_DEPTH)) step->render.depthStore = VKRRenderPassStoreAction::DONT_CARE;
+				if (!(n & NEED_STENCIL)) step->render.stencilStore = VKRRenderPassStoreAction::DONT_CARE;
+				const bool fullArea = step->render.renderArea.offset.x == 0 && step->render.renderArea.offset.y == 0 &&
+					(int)step->render.renderArea.extent.width >= fb->width &&
+					(int)step->render.renderArea.extent.height >= fb->height;
+				uint8_t next = n;
+				auto updateChan = [&](VKRRenderPassLoadAction load, uint8_t bit) {
+					if (load == VKRRenderPassLoadAction::DONT_CARE || (load == VKRRenderPassLoadAction::CLEAR && fullArea))
+						next &= ~bit;
+					else if (load == VKRRenderPassLoadAction::KEEP)
+						next |= bit;
+				};
+				updateChan(step->render.colorLoad, NEED_COLOR);
+				updateChan(step->render.depthLoad, NEED_DEPTH);
+				updateChan(step->render.stencilLoad, NEED_STENCIL);
+				needed[fb] = next;
+			}
+			for (size_t d = 0; d < step->dependencies.size(); ++d) {
+				VKRFramebuffer *dep = step->dependencies[d];
+				if (dep && dep != fb) needed[dep] = NEED_ALL;
+			}
+			break;
+		}
+		case VKRStepType::COPY:
+			markAspect(step->copy.src, step->copy.aspectMask);
+			break;
+		case VKRStepType::BLIT:
+			markAspect(step->blit.src, step->blit.aspectMask);
+			break;
+		case VKRStepType::READBACK:
+			markAspect(step->readback.src, step->readback.aspectMask);
+			break;
+		case VKRStepType::READBACK_IMAGE:
+			break;
+		}
+	}
 }
 
 void VulkanQueueRunner::RunSteps(std::vector<VKRStep *> &steps, int curFrame, FrameData &frameData, FrameDataShared &frameDataShared, bool keepSteps) {
