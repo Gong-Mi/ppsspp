@@ -462,8 +462,11 @@ public:
 
 	// Rasterization-order color attachment access (subpass input attachment reads of the color
 	// attachment being written in the same subpass), available and enabled.
+	// PPSSPP_DISABLE_ROAA=1 forces the copy path for masked destination reads, for driver
+	// workarounds and for A/B testing against the old behaviour on a device that does expose it.
 	bool HasRasterizationOrderColorAccess() const {
-		return (extensionsLookup_.EXT_rasterization_order_attachment_access || extensionsLookup_.ARM_rasterization_order_attachment_access) &&
+		static const bool disabled = getenv("PPSSPP_DISABLE_ROAA") != nullptr;
+		return !disabled && (extensionsLookup_.EXT_rasterization_order_attachment_access || extensionsLookup_.ARM_rasterization_order_attachment_access) &&
 			deviceFeatures_.enabled.rasterizationOrderAttachmentAccess.rasterizationOrderColorAttachmentAccess == VK_TRUE;
 	}
 
