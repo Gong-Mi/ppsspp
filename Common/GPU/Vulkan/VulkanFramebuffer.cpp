@@ -68,12 +68,15 @@ VKRFramebuffer::VKRFramebuffer(VulkanContext *vk, VulkanBarrierBatch *barriers, 
 
 	if (_multiSampleLevel > 0) {
 		sampleCount = MultiSampleLevelToFlagBits(_multiSampleLevel);
-
-		// TODO: Create a different tag for these?
-		CreateImage(vulkan_, barriers, msaaColor, width, height, numLayers, sampleCount, VK_FORMAT_R8G8B8A8_UNORM, VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL, true, tag);
-		if (createDepthStencilBuffer) {
-			CreateImage(vulkan_, barriers, msaaDepth, width, height, numLayers, sampleCount, vulkan_->GetDeviceInfo().preferredDepthStencilFormat, VK_IMAGE_LAYOUT_DEPTH_STENCIL_ATTACHMENT_OPTIMAL, false, tag);
+		if (!vulkan_->HasMultisampledRenderToSingleSampled()) {
+			// TODO: Create a different tag for these?
+			CreateImage(vulkan_, barriers, msaaColor, width, height, numLayers, sampleCount, VK_FORMAT_R8G8B8A8_UNORM, VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL, true, tag);
+			if (createDepthStencilBuffer) {
+				CreateImage(vulkan_, barriers, msaaDepth, width, height, numLayers, sampleCount, vulkan_->GetDeviceInfo().preferredDepthStencilFormat, VK_IMAGE_LAYOUT_DEPTH_STENCIL_ATTACHMENT_OPTIMAL, false, tag);
+			}
 		}
+		// With multisampled-render-to-single-sampled, sampleCount still says "multisampled" (the pipelines
+		// and render pass type are derived from it), but no multisampled images are allocated.
 	} else {
 		sampleCount = VK_SAMPLE_COUNT_1_BIT;
 	}
@@ -123,7 +126,7 @@ VkFramebuffer VKRFramebuffer::Get(VKRRenderPass *compatibleRenderPass, RenderPas
 		}
 		views[attachmentCount++] = depth.rtView;
 	}
-	if (rpType & RenderPassType::MULTISAMPLE) {
+	if ((rpType & RenderPassType::MULTISAMPLE) && msaaColor.image != VK_NULL_HANDLE) {
 		views[attachmentCount++] = msaaColor.rtView;
 		if (hasDepth) {
 			views[attachmentCount++] = msaaDepth.rtView;
@@ -302,6 +305,12 @@ VkRenderPass CreateRenderPass(VulkanContext *vulkan, const RPKey &key, RenderPas
 	// A layered backbuffer (VR) is drawn to with multiview, so every pipeline compiled for it matches.
 	bool multiview = RenderPassTypeHasMultiView(rpType) || (isBackbuffer && vulkan->GetBackbufferLayers() > 1);
 	bool multisample = RenderPassTypeHasMultisample(rpType);
+	// With multisampled-render-to-single-sampled, the multisampled data lives only in tile memory:
+	// the attachments stay single-sample and the subpass carries the sample count instead.
+	const bool msrtss = multisample && vulkan->HasMultisampledRenderToSingleSampled();
+	if (msrtss) {
+		multisample = false;
+	}
 
 	_dbg_assert_(!(isBackbuffer && multisample));
 
@@ -398,6 +407,17 @@ VkRenderPass CreateRenderPass(VulkanContext *vulkan, const RPKey &key, RenderPas
 	VkSubpassDependency deps[2]{};
 	size_t numDeps = 0;
 
+	if (msrtss) {
+		// VK_EXT_multisampled_render_to_single_sampled forbids DONT_CARE on the subpass attachments:
+		// the multisampled contents are undefined at subpass start, so they must be loaded or cleared.
+		for (int i = 0; i < attachmentCount; i++) {
+			if (attachments[i].loadOp == VK_ATTACHMENT_LOAD_OP_DONT_CARE) attachments[i].loadOp = VK_ATTACHMENT_LOAD_OP_LOAD;
+			if (attachments[i].stencilLoadOp == VK_ATTACHMENT_LOAD_OP_DONT_CARE) attachments[i].stencilLoadOp = VK_ATTACHMENT_LOAD_OP_LOAD;
+			if (attachments[i].storeOp == VK_ATTACHMENT_STORE_OP_DONT_CARE) attachments[i].storeOp = VK_ATTACHMENT_STORE_OP_STORE;
+			if (attachments[i].stencilStoreOp == VK_ATTACHMENT_STORE_OP_DONT_CARE) attachments[i].stencilStoreOp = VK_ATTACHMENT_STORE_OP_STORE;
+		}
+	}
+
 	VkRenderPassCreateInfo rp{ VK_STRUCTURE_TYPE_RENDER_PASS_CREATE_INFO };
 	rp.attachmentCount = attachmentCount;
 	rp.pAttachments = attachments;
@@ -451,7 +471,7 @@ VkRenderPass CreateRenderPass(VulkanContext *vulkan, const RPKey &key, RenderPas
 	// We could always use renderpass2, but I think it'll get both paths better tested if we
 	// only use it with multisample enabled.
 	// if (vulkan->Extensions().KHR_create_renderpass2) {
-	if (multisample) {
+	if (multisample || msrtss) {
 		// It's a bit unfortunate that we can't rely on vkCreateRenderPass2, because here we now have
 		// to do a bunch of struct conversion, just to not have to repeat the logic from above.
 		VkAttachmentDescription2KHR attachments2[4]{};
@@ -525,6 +545,14 @@ VkRenderPass CreateRenderPass(VulkanContext *vulkan, const RPKey &key, RenderPas
 			depthStencilResolve.depthResolveMode = VK_RESOLVE_MODE_SAMPLE_ZERO_BIT_KHR;
 			depthStencilResolve.stencilResolveMode = VK_RESOLVE_MODE_SAMPLE_ZERO_BIT_KHR;
 			depthStencilResolve.pDepthStencilResolveAttachment = &depthResolveReference2;
+		}
+
+		VkMultisampledRenderToSingleSampledInfoEXT msrtssInfo{ VK_STRUCTURE_TYPE_MULTISAMPLED_RENDER_TO_SINGLE_SAMPLED_INFO_EXT };
+		if (msrtss) {
+			msrtssInfo.multisampledRenderToSingleSampledEnable = VK_TRUE;
+			msrtssInfo.rasterizationSamples = sampleCount;
+			msrtssInfo.pNext = subpass2.pNext;
+			subpass2.pNext = &msrtssInfo;
 		}
 
 		VkRenderPassCreateInfo2KHR rp2{ VK_STRUCTURE_TYPE_RENDER_PASS_CREATE_INFO_2_KHR };

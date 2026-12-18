@@ -772,6 +772,7 @@ VkResult VulkanContext::CreateDevice(int physical_device, const std::vector<cons
 	extensionsLookup_.EXT_shader_stencil_export = EnableDeviceExtension(VK_EXT_SHADER_STENCIL_EXPORT_EXTENSION_NAME, 0);
 	extensionsLookup_.EXT_fragment_shader_interlock = EnableDeviceExtension(VK_EXT_FRAGMENT_SHADER_INTERLOCK_EXTENSION_NAME, 0);
 	extensionsLookup_.ARM_rasterization_order_attachment_access = EnableDeviceExtension(VK_ARM_RASTERIZATION_ORDER_ATTACHMENT_ACCESS_EXTENSION_NAME, 0);
+	extensionsLookup_.EXT_multisampled_render_to_single_sampled = EnableDeviceExtension(VK_EXT_MULTISAMPLED_RENDER_TO_SINGLE_SAMPLED_EXTENSION_NAME, 0);
 
 #if !PPSSPP_PLATFORM(MAC) && !PPSSPP_PLATFORM(IOS)
 	extensionsLookup_.GOOGLE_display_timing = EnableDeviceExtension(VK_GOOGLE_DISPLAY_TIMING_EXTENSION_NAME, 0);
@@ -806,6 +807,7 @@ VkResult VulkanContext::CreateDevice(int physical_device, const std::vector<cons
 		VkPhysicalDevicePresentModeFifoLatestReadyFeaturesKHR presentModeFifoProps{VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_PRESENT_MODE_FIFO_LATEST_READY_FEATURES_KHR};
 		VkPhysicalDeviceScalarBlockLayoutFeatures scalarBlockLayoutFeatures = {VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_SCALAR_BLOCK_LAYOUT_FEATURES};
 		VkPhysicalDevicePortabilitySubsetFeaturesKHR portabilitySubsetFeatures{ VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_PORTABILITY_SUBSET_FEATURES_KHR };
+		VkPhysicalDeviceMultisampledRenderToSingleSampledFeaturesEXT msrtssFeatures{ VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_MULTISAMPLED_RENDER_TO_SINGLE_SAMPLED_FEATURES_EXT };
 
 		ChainStruct(features2, &multiViewFeatures);
 		if (extensionsLookup_.KHR_present_wait) {
@@ -825,6 +827,9 @@ VkResult VulkanContext::CreateDevice(int physical_device, const std::vector<cons
 		}
 		if (extensionsLookup_.KHR_portability_subset) {
 			ChainStruct(features2, &portabilitySubsetFeatures);
+		}
+		if (extensionsLookup_.EXT_multisampled_render_to_single_sampled) {
+			ChainStruct(features2, &msrtssFeatures);
 		}
 		vkGetPhysicalDeviceFeatures2(physical_devices_[physical_device_], &features2);
 		deviceFeatures_.available.standard = features2.features;
@@ -846,6 +851,10 @@ VkResult VulkanContext::CreateDevice(int physical_device, const std::vector<cons
 		}
 		if (extensionsLookup_.KHR_portability_subset) {
 			deviceFeatures_.available.portabilitySubset = portabilitySubsetFeatures;
+		}
+		if (extensionsLookup_.EXT_multisampled_render_to_single_sampled) {
+			msrtssFeatures.pNext = nullptr;
+			deviceFeatures_.available.multisampledRenderToSingleSampled = msrtssFeatures;
 		}
 	} else {
 		vkGetPhysicalDeviceFeatures(physical_devices_[physical_device_], &deviceFeatures_.available.standard);
@@ -912,6 +921,11 @@ VkResult VulkanContext::CreateDevice(int physical_device, const std::vector<cons
 		deviceFeatures_.enabled.portabilitySubset = deviceFeatures_.available.portabilitySubset;
 		deviceFeatures_.enabled.portabilitySubset.pNext = nullptr;
 	}
+	deviceFeatures_.enabled.multisampledRenderToSingleSampled = { VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_MULTISAMPLED_RENDER_TO_SINGLE_SAMPLED_FEATURES_EXT };
+	if (extensionsLookup_.EXT_multisampled_render_to_single_sampled) {
+		deviceFeatures_.enabled.multisampledRenderToSingleSampled.multisampledRenderToSingleSampled =
+			deviceFeatures_.available.multisampledRenderToSingleSampled.multisampledRenderToSingleSampled;
+	}
 
 	// deviceFeatures_.enabled.multiview.multiviewGeometryShader = deviceFeatures_.available.multiview.multiviewGeometryShader;
 
@@ -946,6 +960,9 @@ VkResult VulkanContext::CreateDevice(int physical_device, const std::vector<cons
 		}
 		if (extensionsLookup_.KHR_portability_subset) {
 			ChainStruct(features2, &deviceFeatures_.enabled.portabilitySubset);
+		}
+		if (deviceFeatures_.enabled.multisampledRenderToSingleSampled.multisampledRenderToSingleSampled) {
+			ChainStruct(features2, &deviceFeatures_.enabled.multisampledRenderToSingleSampled);
 		}
 	} else {
 		device_info.pEnabledFeatures = &deviceFeatures_.enabled.standard;

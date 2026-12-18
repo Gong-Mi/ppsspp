@@ -158,6 +158,16 @@ it with `gl_FragDepth`, and skinned draws got that nearly always. Without it, Go
 frame time on the Adreno 630 (God of War 36%, Colin McRae and Dragon Ball Z 26%). It made no difference on the
 Mali. It only matters with MSAA, but costs the same without it (#23379).
 
+**With `VK_EXT_multisampled_render_to_single_sampled`, MSAA stops costing memory.** Without it, every
+multisampled framebuffer allocates a second full-size set of images (4x colour, 4x depth/stencil) that the
+subpass resolves into the single-sample ones: about 128 MiB per multisampled image at 8x internal resolution,
+held for as long as the framebuffer lives. With the extension the multisampled data stays in tile memory and
+the driver resolves when the pass ends; no multisampled image is allocated. On the Mali-G1-Ultra, 3840x2176
+at 4x MSAA went from 1263 to 702 MiB of RSS with no change in frame time. Pipelines are still created with the
+multisample count and the render pass type still says MULTISAMPLE, so nothing above the framebuffer changes.
+`PPSSPP_DISABLE_MSRTSS=1` forces the old allocation, for A/B and for drivers that expose the extension but
+mishandle it. The extension is not common on Adreno; without it the old path is taken unchanged.
+
 ## Not worth changing
 
 Tried in Split/Second, on the Adreno 630, Adreno 615 and Mali-G57, with differences no bigger than the noise:
