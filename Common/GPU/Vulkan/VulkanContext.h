@@ -461,8 +461,11 @@ public:
 	const VulkanExtensions &Extensions() { return extensionsLookup_; }
 
 	// Multisampled rendering that resolves in tile memory, so no multisampled images are ever allocated.
+	// PPSSPP_DISABLE_MSRTSS=1 forces the multisampled-image path, for driver workarounds and for
+	// A/B testing against the old behaviour on a device that does expose the extension.
 	bool HasMultisampledRenderToSingleSampled() const {
-		return extensionsLookup_.EXT_multisampled_render_to_single_sampled &&
+		static const bool disabled = getenv("PPSSPP_DISABLE_MSRTSS") != nullptr;
+		return !disabled && extensionsLookup_.EXT_multisampled_render_to_single_sampled &&
 			deviceFeatures_.enabled.multisampledRenderToSingleSampled.multisampledRenderToSingleSampled == VK_TRUE;
 	}
 
