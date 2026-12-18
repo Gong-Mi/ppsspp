@@ -1257,11 +1257,10 @@ void VulkanRenderManager::EndCurRenderStep() {
 		// combines with MULTISAMPLE or MULTIVIEW.
 		if ((curPipelineFlags_ & PipelineFlags::USES_INPUT_ATTACHMENT) &&
 			!RenderPassTypeHasMultisample(rpType) && !RenderPassTypeHasMultiView(rpType)) {
-			if (vulkan_->HasRasterizationOrderColorAccess()) {
-				rpType = (RenderPassType)(rpType | RenderPassType::HAS_INPUT);
-			} else {
-				WARN_LOG_ONCE(roaaMissing, Log::G3D, "Pipeline wants input attachment read, but rasterization-order access is unavailable");
-			}
+			// DrawEngineVulkan only selects the input-attachment shader variant when the device has
+			// rasterization-order access, so reaching here without it is a bug.
+			_dbg_assert_(vulkan_->HasRasterizationOrderColorAccess());
+			rpType = (RenderPassType)(rpType | RenderPassType::HAS_INPUT);
 		}
 	}
 

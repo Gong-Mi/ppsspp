@@ -91,8 +91,15 @@ new pass each time: 80 passes a frame instead of 36, and 22 copies instead of 10
 | PowerVR BXM-8-256 | 10.0 | 14.5 | 11.2 |
 | Adreno 630 | 11.5 | 13.6 | 13.3 |
 
-`--disable-gpu-features=framebuffer-fetch` is a quick way to see if fetch is involved. Vulkan doesn't use it here,
-and neither does the Mac, so this kind of problem only shows up on a phone in OpenGL.
+`--disable-gpu-features=framebuffer-fetch` is a quick way to see if fetch is involved. The Mac doesn't use it
+at all, so this kind of problem only shows up on a phone in OpenGL.
+
+Vulkan reads the target through a subpass input attachment in one narrow case: a draw whose colour write mask
+keeps destination bits and neither blends nor runs a logic op (`BINDFBCOLOR_MASK_READ`), on a single-sample,
+single-layer target, with `VK_EXT_rasterization_order_attachment_access` (or the ARM one). That replaces the
+blit to a temporary copy for those draws only. It does not turn on `GPU_USE_FRAMEBUFFER_FETCH`, so the blend
+and depth-copy paths above are unaffected. `PPSSPP_DISABLE_ROAA=1` forces the copy path on a device that has
+the extension, for A/B and for a driver that has it but mishandles it.
 
 ## Palette lookups on framebuffers (depal)
 
@@ -214,6 +221,16 @@ looked 0.45 ms a frame more expensive than in 1.20.4 there, but trimming `Advanc
   cache (`EGL_ANDROID_blob_cache`), which headless, not being an app, doesn't, so it compiles everything on every
   run. Short OpenGL runs look much slower than they play. Time from a few seconds in: run 4 and 16 emulated
   seconds, and divide the difference in wall time by the difference in flips.
+- **A pass/fail harness is not a pixel check.** The Android ART lane passes when the process exits 0 and
+  produced frames; a draw that reads the wrong attachment still passes. Diff the captured frames against a
+  baseline build and against what the guest is known to draw (the GE lab's grid and mask merge), cell by
+  cell. A missing intermediate value along a diagonal edge is the only pixel-level sign that MSAA is on;
+  axis-aligned rectangles look identical with it off.
+- **Peak RSS is launch noise.** Two identical runs differ by 25 MiB in `VmHWM`. Sample `/proc/<pid>/status`
+  in the steady window (4 to 12 s on the ART lane), take the median of three runs. On Mali the image
+  allocations show up in RSS, not in PSS.
+- **Force the old path as a control.** `PPSSPP_DISABLE_MSRTSS=1` and `PPSSPP_DISABLE_ROAA=1` run the
+  pre-change code on a device that has the extensions; its frames must be byte-identical to an older build.
 - **Find which thread is busy before guessing.** simpleperf's `--sort comm` gives each thread's share; with
   `--percent-limit`, the shares leave out the small symbols and add up to much less than they are. The tick counts
   in `/proc/<pid>/task/*/stat` aren't in hundredths of a second on every phone. On the Redmi Note 4 (Android 7),

@@ -165,7 +165,6 @@ void DrawEngineVulkan::DeviceLost() {
 	boundSecondary_ = VK_NULL_HANDLE;
 	inputAttachmentView_ = VK_NULL_HANDLE;
 	useInputAttachmentRead_ = false;
-	inputAttachmentViewPending_ = false;
 	draw_ = nullptr;
 }
 
@@ -188,7 +187,6 @@ void DrawEngineVulkan::BeginFrame() {
 	boundSecondary_ = VK_NULL_HANDLE;
 	inputAttachmentView_ = VK_NULL_HANDLE;
 	useInputAttachmentRead_ = false;
-	inputAttachmentViewPending_ = false;
 
 	// pushUBO is the thin3d push pool, don't need to BeginFrame again.
 	pushVertex_->BeginFrame();
@@ -366,7 +364,7 @@ void DrawEngineVulkan::Flush() {
 			shaderManager_->GetShaderIDs(prim, dec_->VertexType(), &vshaderID, &fshaderID, pipelineState_, true, cpuClip.ShaderFlags(clipInfoFlags_));
 			_dbg_assert_msg_(vshaderID.Bit(VS_BIT_USE_HW_TRANSFORM) == true, "Bad vshader ID");
 			// Same condition as the input-attachment decision in ConvertStateToVulkanKey.
-			if (useInputAttachmentRead_ && inputAttachmentViewPending_ && fshaderID.Bit(FS_BIT_COLOR_WRITEMASK) && FragmentIdNeedsFramebufferRead(fshaderID)) {
+			if (useInputAttachmentRead_ && fshaderID.Bit(FS_BIT_COLOR_WRITEMASK) && FragmentIdNeedsFramebufferRead(fshaderID)) {
 				fshaderID.SetBit(FS_BIT_USE_FRAMEBUFFER_FETCH);
 			}
 			VulkanPipeline *pipeline = pipelineManager_->GetOrCreatePipeline(renderManager, shaderManager_, pipelineLayout_, pipelineKey_, &cpuClip.fmt, vshaderID, fshaderID, true, 0, framebufferManager_->GetMSAALevel(), false);
@@ -532,7 +530,7 @@ void DrawEngineVulkan::Flush() {
 				shaderManager_->GetShaderIDs(prim, dec_->VertexType(), &vshaderID, &fshaderID, pipelineState_, false, clipInfoFlags_);
 				_dbg_assert_msg_(vshaderID.Bit(VS_BIT_USE_HW_TRANSFORM) == false, "Bad vshader ID");
 				// Same condition as the input-attachment decision in ConvertStateToVulkanKey.
-				if (useInputAttachmentRead_ && inputAttachmentViewPending_ && fshaderID.Bit(FS_BIT_COLOR_WRITEMASK) && FragmentIdNeedsFramebufferRead(fshaderID)) {
+				if (useInputAttachmentRead_ && fshaderID.Bit(FS_BIT_COLOR_WRITEMASK) && FragmentIdNeedsFramebufferRead(fshaderID)) {
 					fshaderID.SetBit(FS_BIT_USE_FRAMEBUFFER_FETCH);
 				}
 				VulkanPipeline *pipeline = pipelineManager_->GetOrCreatePipeline(renderManager, shaderManager_, pipelineLayout_, pipelineKey_, &dec_->decFmt, vshaderID, fshaderID, false, 0, framebufferManager_->GetMSAALevel(), false);

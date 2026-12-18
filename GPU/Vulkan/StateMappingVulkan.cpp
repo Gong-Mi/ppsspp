@@ -150,7 +150,6 @@ void DrawEngineVulkan::ConvertStateToVulkanKey(FramebufferManagerVulkan &fbManag
 				// the blit to a temporary copy; the read value is the attachment contents at the time
 				// the fragment is shaded, which for the mask case (no overlap inside the draw) matches.
 				useInputAttachmentRead_ = false;
-				inputAttachmentViewPending_ = false;
 				VulkanContext *vulkan = (VulkanContext *)draw_->GetNativeObject(Draw::NativeObject::CONTEXT);
 				if (vulkan->HasRasterizationOrderColorAccess() &&
 						(ShaderReadBindFlags() & BINDFBCOLOR_MASK_READ) &&
@@ -159,7 +158,6 @@ void DrawEngineVulkan::ConvertStateToVulkanKey(FramebufferManagerVulkan &fbManag
 						framebufferManager_->GetCurrentRenderVFB() &&
 						framebufferManager_->GetCurrentRenderVFB()->fbo) {
 					useInputAttachmentRead_ = true;
-					inputAttachmentViewPending_ = true;
 					fboTexBindState_ = FBO_TEX_READ_FRAMEBUFFER;
 				} else {
 					ApplyFramebufferRead(&fboTexBindState_);

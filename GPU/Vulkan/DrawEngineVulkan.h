@@ -164,7 +164,6 @@ private:
 	// Decided in ConvertStateToVulkanKey (before the shader ID is computed); consumed in
 	// BindShaderBlendTex and when the descriptor set is pushed.
 	bool useInputAttachmentRead_ = false;
-	bool inputAttachmentViewPending_ = false;  // The decision held; the view itself is picked up in BindShaderBlendTex.
 	VkImageView inputAttachmentView_ = VK_NULL_HANDLE;
 
 	// CLUT texture for shader depal
